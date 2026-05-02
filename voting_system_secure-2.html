@@ -1,0 +1,1567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ElectVault — Secure Digital Voting</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@300;400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #0a0a12;
+    --paper: #f4f0e8;
+    --red: #c0392b;
+    --red-dark: #922b21;
+    --gold: #d4a017;
+    --gold-light: #f0c040;
+    --green: #1a7a4a;
+    --green-light: #27ae60;
+    --blue: #1a3a6b;
+    --blue-light: #2980b9;
+    --slate: #2c3e50;
+    --muted: #7f8c8d;
+    --admin: #6c3bbf;
+    --admin-light: #9b59b6;
+    --border: rgba(10,10,18,0.12);
+    --shadow: 0 8px 40px rgba(10,10,18,0.15);
+    --r: 6px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--ink);
+    color: var(--paper);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 0;
+    background-image:
+      repeating-linear-gradient(0deg, transparent, transparent 60px, rgba(212,160,23,.04) 60px, rgba(212,160,23,.04) 61px),
+      repeating-linear-gradient(90deg, transparent, transparent 60px, rgba(212,160,23,.04) 60px, rgba(212,160,23,.04) 61px);
+    pointer-events: none;
+  }
+
+  /* ─── SCREEN MANAGEMENT ──────────── */
+  .screen { display: none; position: relative; z-index: 1; }
+  .screen.active { display: flex; flex-direction: column; min-height: 100vh; }
+
+  /* ─── HEADER ─────────────────────── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 20px 40px;
+    border-bottom: 1px solid rgba(212,160,23,.2);
+    background: rgba(10,10,18,.6);
+    backdrop-filter: blur(12px);
+    position: sticky; top: 0; z-index: 100;
+  }
+  .logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 28px;
+    letter-spacing: 3px;
+    color: var(--gold);
+    text-shadow: 0 0 30px rgba(212,160,23,.4);
+  }
+  .logo span { color: var(--paper); }
+  .badge {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    padding: 4px 10px;
+    border: 1px solid rgba(212,160,23,.4);
+    border-radius: 20px;
+    color: var(--gold);
+    letter-spacing: 1px;
+  }
+  .badge.admin-badge {
+    border-color: rgba(108,59,191,.6);
+    color: var(--admin-light);
+  }
+
+  /* ─── ANIMATIONS ─────────────────── */
+  @keyframes slideUp { from { opacity:0; transform:translateY(24px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes fadeIn  { from { opacity:0; } to { opacity:1; } }
+  @keyframes shake   { 0%,100%{transform:translateX(0)} 20%,60%{transform:translateX(-8px)} 40%,80%{transform:translateX(8px)} }
+  @keyframes pulse   { 0%,100%{box-shadow:0 0 0 0 rgba(39,174,96,.4)} 50%{box-shadow:0 0 0 12px rgba(39,174,96,0)} }
+  @keyframes spinIn  { from{transform:rotate(-180deg) scale(0);opacity:0} to{transform:rotate(0) scale(1);opacity:1} }
+  .shake { animation: shake .3s ease; }
+
+  /* ─── AUTH / PIN SCREEN ──────────── */
+  #screen-auth {
+    align-items: center;
+    justify-content: center;
+    padding: 40px 20px;
+  }
+  .auth-card {
+    background: rgba(244,240,232,.04);
+    border: 1px solid rgba(212,160,23,.2);
+    border-radius: 16px;
+    padding: 56px 48px;
+    width: 100%; max-width: 440px;
+    text-align: center;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 32px 80px rgba(0,0,0,.5);
+    animation: slideUp .5s ease;
+  }
+  .auth-icon { font-size: 48px; margin-bottom: 16px; display: block; }
+  .auth-card h1 {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 36px; letter-spacing: 3px;
+    color: var(--gold); margin-bottom: 8px;
+  }
+  .auth-card p { color: rgba(244,240,232,.55); font-size: 14px; margin-bottom: 36px; line-height: 1.6; }
+  .pin-row { display: flex; gap: 12px; justify-content: center; margin-bottom: 28px; }
+  .pin-dot {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid rgba(212,160,23,.4);
+    background: transparent; transition: all .2s;
+  }
+  .pin-dot.filled { background: var(--gold); border-color: var(--gold); box-shadow: 0 0 12px rgba(212,160,23,.6); }
+  .numpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+  .key {
+    aspect-ratio: 1;
+    background: rgba(244,240,232,.06);
+    border: 1px solid rgba(244,240,232,.1);
+    border-radius: var(--r);
+    color: var(--paper);
+    font-family: 'Space Mono', monospace;
+    font-size: 20px;
+    cursor: pointer; transition: all .15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .key:hover { background: rgba(212,160,23,.15); border-color: rgba(212,160,23,.4); color: var(--gold); transform: scale(1.03); }
+  .key:active { transform: scale(.97); }
+  .key.danger { color: #e74c3c; }
+  .key.wide { grid-column: span 3; aspect-ratio: auto; padding: 14px; letter-spacing: 2px; font-size: 14px; }
+  .key.wide:hover { background: var(--gold); color: var(--ink); }
+  .auth-error { color: #e74c3c; font-size: 13px; margin-top: 10px; min-height: 20px; font-family: 'Space Mono', monospace; }
+  .lockout-warning {
+    background: rgba(192,57,43,.1); border: 1px solid rgba(192,57,43,.3);
+    border-radius: var(--r); padding: 10px 14px;
+    color: #e74c3c; font-size: 12px; font-family: 'Space Mono', monospace;
+    margin-top: 12px; display: none;
+  }
+  .attempt-dots { display: flex; gap: 6px; justify-content: center; margin-top: 10px; }
+  .attempt-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: rgba(244,240,232,.15); transition: all .3s;
+  }
+  .attempt-dot.used { background: #e74c3c; }
+
+  /* ─── IDENTITY SCREEN ────────────── */
+  #screen-identity { align-items: center; justify-content: center; padding: 40px 20px; }
+  .identity-card {
+    background: rgba(244,240,232,.04);
+    border: 1px solid rgba(212,160,23,.2);
+    border-radius: 16px;
+    padding: 48px 40px;
+    width: 100%; max-width: 480px;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 32px 80px rgba(0,0,0,.5);
+    animation: slideUp .5s ease;
+  }
+  .identity-card h2 { font-family: 'Bebas Neue', sans-serif; font-size: 30px; letter-spacing: 2px; color: var(--gold); margin-bottom: 6px; }
+  .identity-card p { color: rgba(244,240,232,.5); font-size: 14px; margin-bottom: 28px; }
+  .field { margin-bottom: 18px; }
+  .field label { display: block; font-size: 12px; font-family: 'Space Mono', monospace; letter-spacing: 1px; color: var(--gold); margin-bottom: 8px; }
+  .field input {
+    width: 100%; padding: 13px 16px;
+    background: rgba(244,240,232,.07);
+    border: 1px solid rgba(244,240,232,.15);
+    border-radius: var(--r);
+    color: var(--paper);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 15px; outline: none; transition: border-color .2s;
+  }
+  .field input:focus { border-color: var(--gold); }
+  .field input[type="date"] { color-scheme: dark; }
+  .btn-primary {
+    width: 100%; padding: 14px;
+    background: var(--gold); border: none; border-radius: var(--r);
+    color: var(--ink); font-family: 'Space Mono', monospace;
+    font-size: 14px; font-weight: 700; letter-spacing: 2px;
+    cursor: pointer; transition: all .2s; margin-top: 8px;
+  }
+  .btn-primary:hover { background: var(--gold-light); transform: translateY(-1px); box-shadow: 0 8px 24px rgba(212,160,23,.35); }
+  .identity-error { color: #e74c3c; font-size: 13px; margin-top: 10px; font-family: 'Space Mono', monospace; min-height: 20px; }
+
+  /* ─── VOTING SCREEN ──────────────── */
+  #screen-vote { padding: 0; }
+  .vote-hero {
+    background: linear-gradient(135deg, rgba(26,58,107,.7) 0%, rgba(10,10,18,.9) 60%);
+    border-bottom: 1px solid rgba(212,160,23,.2);
+    padding: 48px 40px 40px; text-align: center;
+  }
+  .vote-hero h2 { font-family: 'Bebas Neue', sans-serif; font-size: 48px; letter-spacing: 4px; color: var(--paper); margin-bottom: 8px; }
+  .vote-hero h2 span { color: var(--gold); }
+  .vote-hero p { color: rgba(244,240,232,.55); font-size: 15px; }
+  .voter-chip {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(212,160,23,.12);
+    border: 1px solid rgba(212,160,23,.3);
+    border-radius: 20px; padding: 6px 16px;
+    font-size: 13px; color: var(--gold);
+    font-family: 'Space Mono', monospace; margin-top: 14px; letter-spacing: .5px;
+  }
+  .parties-section { padding: 48px 40px; flex: 1; }
+  .section-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px; letter-spacing: 3px;
+    color: var(--gold); text-transform: uppercase; margin-bottom: 24px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .section-label::after { content: ''; flex: 1; height: 1px; background: rgba(212,160,23,.2); }
+  .parties-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; max-width: 1100px; margin: 0 auto; }
+  .party-card {
+    background: rgba(244,240,232,.04);
+    border: 2px solid rgba(244,240,232,.1);
+    border-radius: 12px; padding: 28px 24px;
+    cursor: pointer; transition: all .25s;
+    position: relative; overflow: hidden;
+  }
+  .party-card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+    background: var(--party-color, rgba(212,160,23,.5)); transition: height .25s;
+  }
+  .party-card:hover { border-color: rgba(244,240,232,.25); transform: translateY(-3px); box-shadow: 0 16px 40px rgba(0,0,0,.4); }
+  .party-card:hover::before { height: 6px; }
+  .party-card.selected { border-color: var(--party-color, var(--gold)); background: rgba(212,160,23,.08); box-shadow: 0 0 0 1px var(--party-color, var(--gold)), 0 16px 40px rgba(0,0,0,.4); }
+  .party-card.selected::before { height: 8px; }
+  .party-symbol { font-size: 40px; margin-bottom: 14px; display: block; }
+  .party-name { font-family: 'Bebas Neue', sans-serif; font-size: 22px; letter-spacing: 1.5px; color: var(--paper); margin-bottom: 4px; }
+  .party-abbr { font-family: 'Space Mono', monospace; font-size: 11px; letter-spacing: 2px; color: var(--gold); margin-bottom: 10px; }
+  .party-desc { font-size: 13px; color: rgba(244,240,232,.45); line-height: 1.5; }
+  .check-badge {
+    position: absolute; top: 14px; right: 14px;
+    width: 28px; height: 28px; background: var(--gold);
+    border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 14px; opacity: 0; transform: scale(0);
+    transition: all .25s cubic-bezier(.34,1.56,.64,1);
+  }
+  .party-card.selected .check-badge { opacity: 1; transform: scale(1); }
+  .vote-action {
+    padding: 32px 40px;
+    border-top: 1px solid rgba(212,160,23,.15);
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(10,10,18,.7); backdrop-filter: blur(12px);
+    position: sticky; bottom: 0; gap: 20px; flex-wrap: wrap;
+  }
+  .selected-label { font-size: 14px; color: rgba(244,240,232,.5); }
+  .selected-label strong { color: var(--gold); font-family: 'Space Mono', monospace; }
+  .btn-vote {
+    padding: 14px 40px; background: var(--green);
+    border: none; border-radius: var(--r); color: white;
+    font-family: 'Space Mono', monospace; font-size: 14px;
+    font-weight: 700; letter-spacing: 2px; cursor: pointer; transition: all .2s;
+    opacity: .4; pointer-events: none;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .btn-vote.enabled { opacity: 1; pointer-events: all; }
+  .btn-vote.enabled:hover { background: var(--green-light); transform: translateY(-1px); box-shadow: 0 8px 24px rgba(26,122,74,.4); }
+
+  /* ─── CONFIRM MODAL ──────────────── */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0; z-index: 200;
+    background: rgba(0,0,0,.75); backdrop-filter: blur(8px);
+    align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-overlay.open { display: flex; animation: fadeIn .2s ease; }
+  .modal {
+    background: #141420; border: 1px solid rgba(212,160,23,.3);
+    border-radius: 16px; padding: 44px 36px;
+    max-width: 420px; width: 100%; text-align: center;
+    animation: slideUp .3s ease;
+  }
+  .modal h3 { font-family: 'Bebas Neue', sans-serif; font-size: 30px; letter-spacing: 2px; color: var(--paper); margin-bottom: 12px; }
+  .modal p { color: rgba(244,240,232,.55); font-size: 14px; line-height: 1.6; margin-bottom: 28px; }
+  .modal-party {
+    background: rgba(212,160,23,.08); border: 1px solid rgba(212,160,23,.25);
+    border-radius: 10px; padding: 18px 24px; margin-bottom: 28px;
+    display: flex; align-items: center; gap: 16px; text-align: left;
+  }
+  .modal-party .symbol { font-size: 32px; }
+  .modal-party .info .name { font-family: 'Bebas Neue', sans-serif; font-size: 20px; letter-spacing: 1.5px; color: var(--gold); }
+  .modal-party .info .abbr { font-size: 12px; font-family: 'Space Mono', monospace; color: rgba(244,240,232,.4); }
+  .modal-actions { display: flex; gap: 12px; }
+  .btn-cancel {
+    flex: 1; padding: 13px; background: transparent;
+    border: 1px solid rgba(244,240,232,.2); border-radius: var(--r);
+    color: rgba(244,240,232,.6); font-family: 'Space Mono', monospace;
+    font-size: 13px; letter-spacing: 1px; cursor: pointer; transition: all .2s;
+  }
+  .btn-cancel:hover { border-color: rgba(244,240,232,.4); color: var(--paper); }
+  .btn-confirm {
+    flex: 2; padding: 13px; background: var(--green);
+    border: none; border-radius: var(--r); color: white;
+    font-family: 'Space Mono', monospace; font-size: 13px; font-weight: 700; letter-spacing: 1.5px;
+    cursor: pointer; transition: all .2s;
+  }
+  .btn-confirm:hover { background: var(--green-light); }
+  .dob-verify-row { margin-bottom: 22px; text-align: left; }
+  .dob-label { display: block; font-family: 'Space Mono', monospace; font-size: 10px; letter-spacing: 2px; color: var(--gold); margin-bottom: 10px; }
+  .dob-inputs { display: flex; align-items: center; gap: 6px; }
+  .dob-inputs input {
+    flex: 1; padding: 11px 10px;
+    background: rgba(244,240,232,.07);
+    border: 1px solid rgba(244,240,232,.15);
+    border-radius: var(--r); color: var(--paper);
+    font-family: 'Space Mono', monospace;
+    font-size: 16px; text-align: center; outline: none; transition: border-color .2s;
+    -moz-appearance: textfield;
+  }
+  .dob-inputs input::-webkit-outer-spin-button, .dob-inputs input::-webkit-inner-spin-button { -webkit-appearance: none; }
+  .dob-inputs input:focus { border-color: var(--gold); }
+  .dob-sep { color: rgba(244,240,232,.3); font-size: 20px; font-family: 'Space Mono', monospace; }
+  .dob-error { color: #e74c3c; font-size: 12px; font-family: 'Space Mono', monospace; margin-top: 8px; min-height: 18px; }
+
+  /* ─── SUCCESS SCREEN ─────────────── */
+  #screen-success { align-items: center; justify-content: center; padding: 40px 20px; }
+  .success-card {
+    background: rgba(244,240,232,.04);
+    border: 1px solid rgba(26,122,74,.3);
+    border-radius: 16px; padding: 56px 48px;
+    width: 100%; max-width: 460px; text-align: center;
+    backdrop-filter: blur(20px); animation: slideUp .5s ease;
+  }
+  .success-icon {
+    width: 80px; height: 80px;
+    background: rgba(26,122,74,.15); border: 2px solid var(--green-light);
+    border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 36px; margin: 0 auto 24px; animation: pulse 2s infinite;
+  }
+  .receipt {
+    background: rgba(244,240,232,.06); border: 1px solid rgba(244,240,232,.1);
+    border-radius: 10px; padding: 20px 24px; text-align: left; margin: 24px 0;
+  }
+  .receipt-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(244,240,232,.07); font-size: 13px; }
+  .receipt-row:last-child { border-bottom: none; }
+  .receipt-row .label { color: rgba(244,240,232,.4); font-family: 'Space Mono', monospace; font-size: 11px; letter-spacing: 1px; }
+  .receipt-row .value { color: var(--paper); font-weight: 500; }
+  .receipt-row .value.hash { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--gold); }
+  .btn-results { width: 100%; padding: 14px; background: var(--blue); border: none; border-radius: var(--r); color: white; font-family: 'Space Mono', monospace; font-size: 13px; letter-spacing: 2px; cursor: pointer; transition: all .2s; margin-top: 6px; }
+  .btn-results:hover { background: var(--blue-light); }
+  .auto-redirect { background: rgba(26,122,74,.1); border: 1px solid rgba(39,174,96,.2); border-radius: var(--r); padding: 10px 16px; font-size: 13px; font-family: 'Space Mono', monospace; color: rgba(244,240,232,.5); margin-top: 16px; text-align: center; }
+  .auto-redirect strong { color: var(--green-light); font-size: 16px; }
+  .success-actions { display: flex; gap: 10px; margin-top: 10px; }
+  .success-actions .btn-results { flex: 1; margin-top: 0; }
+
+  /* ─── RESULTS SCREEN ─────────────── */
+  #screen-results { padding: 48px 40px; }
+  .results-header { text-align: center; margin-bottom: 48px; }
+  .results-header h2 { font-family: 'Bebas Neue', sans-serif; font-size: 48px; letter-spacing: 4px; color: var(--paper); margin-bottom: 8px; }
+  .results-header h2 span { color: var(--gold); }
+  .results-header p { color: rgba(244,240,232,.45); font-size: 14px; font-family: 'Space Mono', monospace; }
+  .total-votes { display: inline-flex; align-items: center; gap: 10px; background: rgba(212,160,23,.1); border: 1px solid rgba(212,160,23,.25); border-radius: 20px; padding: 8px 20px; font-size: 13px; color: var(--gold); font-family: 'Space Mono', monospace; margin-top: 12px; }
+  .results-list { max-width: 720px; margin: 0 auto; }
+  .result-row { background: rgba(244,240,232,.04); border: 1px solid rgba(244,240,232,.08); border-radius: 10px; padding: 22px 24px; margin-bottom: 14px; display: flex; align-items: center; gap: 20px; animation: slideUp .4s ease both; }
+  .result-row.winner { border-color: rgba(212,160,23,.35); background: rgba(212,160,23,.06); }
+  .rank { font-family: 'Bebas Neue', sans-serif; font-size: 26px; color: rgba(244,240,232,.25); min-width: 32px; text-align: center; }
+  .result-row.winner .rank { color: var(--gold); }
+  .result-symbol { font-size: 28px; }
+  .result-info { flex: 1; }
+  .result-name { font-family: 'Bebas Neue', sans-serif; font-size: 20px; letter-spacing: 1px; color: var(--paper); margin-bottom: 8px; }
+  .result-bar-track { height: 6px; background: rgba(244,240,232,.08); border-radius: 3px; overflow: hidden; }
+  .result-bar-fill { height: 100%; border-radius: 3px; transition: width 1s cubic-bezier(.22,1,.36,1); }
+  .result-count { text-align: right; min-width: 80px; }
+  .result-count .votes { font-family: 'Bebas Neue', sans-serif; font-size: 24px; color: var(--paper); }
+  .result-count .pct { font-size: 12px; font-family: 'Space Mono', monospace; color: rgba(244,240,232,.4); }
+  .crown { font-size: 16px; margin-left: 6px; }
+  .log-section { padding: 0 40px 40px; max-width: 100%; }
+  .log-table-wrap { max-width: 760px; margin: 0 auto; background: rgba(244,240,232,.03); border: 1px solid rgba(244,240,232,.08); border-radius: 10px; overflow: hidden; }
+  .log-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .log-table thead tr { background: rgba(212,160,23,.08); border-bottom: 1px solid rgba(212,160,23,.2); }
+  .log-table th { padding: 12px 14px; text-align: left; font-family: 'Space Mono', monospace; font-size: 10px; letter-spacing: 1.5px; color: var(--gold); font-weight: 700; }
+  .log-table td { padding: 11px 14px; border-bottom: 1px solid rgba(244,240,232,.05); color: rgba(244,240,232,.75); vertical-align: middle; }
+  .log-table tbody tr:last-child td { border-bottom: none; }
+  .log-table tbody tr:hover td { background: rgba(244,240,232,.03); }
+  .log-table .td-hash { font-family: 'Space Mono', monospace; font-size: 11px; color: var(--gold); }
+  .log-table .td-num { color: rgba(244,240,232,.3); font-family: 'Space Mono', monospace; font-size: 11px; }
+  .log-empty { padding: 32px; text-align: center; color: rgba(244,240,232,.3); font-size: 14px; font-family: 'Space Mono', monospace; }
+  .party-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; font-family: 'Space Mono', monospace; letter-spacing: .5px; }
+  .results-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 32px; max-width: 720px; margin-left: auto; margin-right: auto; }
+  .btn-secondary { padding: 12px 28px; background: transparent; border: 1px solid rgba(244,240,232,.2); border-radius: var(--r); color: rgba(244,240,232,.7); font-family: 'Space Mono', monospace; font-size: 13px; letter-spacing: 1px; cursor: pointer; transition: all .2s; }
+  .btn-secondary:hover { border-color: rgba(244,240,232,.4); color: var(--paper); }
+  .privacy-note { text-align: center; color: rgba(244,240,232,.3); font-size: 12px; font-family: 'Space Mono', monospace; margin-top: 16px; }
+
+  /* ─── RESTART MODAL ──────────────── */
+  #restart-modal .modal { border-color: rgba(192,57,43,.3); }
+  #restart-modal .modal h3 { color: #e74c3c; }
+  #restart-modal .rpin-row { display: flex; gap: 10px; justify-content: center; margin-bottom: 20px; }
+  #restart-modal .rpin-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(192,57,43,.4); background: transparent; transition: all .2s; }
+  #restart-modal .rpin-dot.filled { background: #e74c3c; border-color: #e74c3c; box-shadow: 0 0 12px rgba(231,76,60,.6); }
+  #restart-modal .numpad .key:hover { background: rgba(192,57,43,.15); border-color: rgba(192,57,43,.4); color: #e74c3c; }
+  #restart-modal .numpad .key.wide:hover { background: #e74c3c; color: white; }
+
+  /* ─── ADMIN PANEL ────────────────── */
+  #screen-admin { padding: 0; }
+  #screen-admin header { border-bottom-color: rgba(108,59,191,.3); }
+  .admin-hero {
+    background: linear-gradient(135deg, rgba(108,59,191,.3) 0%, rgba(10,10,18,.9) 60%);
+    border-bottom: 1px solid rgba(108,59,191,.3);
+    padding: 40px 40px 32px; text-align: center;
+  }
+  .admin-hero h2 { font-family: 'Bebas Neue', sans-serif; font-size: 40px; letter-spacing: 4px; color: var(--paper); margin-bottom: 8px; }
+  .admin-hero h2 span { color: var(--admin-light); }
+  .admin-hero p { color: rgba(244,240,232,.5); font-size: 14px; }
+  .admin-body { padding: 40px; flex: 1; max-width: 1100px; margin: 0 auto; width: 100%; }
+  .admin-grid { display: grid; grid-template-columns: 1fr 1.5fr; gap: 32px; }
+  @media(max-width:768px) { .admin-grid { grid-template-columns: 1fr; } }
+  .admin-panel-box {
+    background: rgba(244,240,232,.03);
+    border: 1px solid rgba(108,59,191,.2);
+    border-radius: 12px; padding: 28px 24px;
+  }
+  .admin-panel-box h3 {
+    font-family: 'Bebas Neue', sans-serif; font-size: 22px; letter-spacing: 2px;
+    color: var(--admin-light); margin-bottom: 6px;
+  }
+  .admin-panel-box > p { color: rgba(244,240,232,.4); font-size: 13px; margin-bottom: 20px; }
+  .admin-field { margin-bottom: 14px; }
+  .admin-field label { display: block; font-size: 11px; font-family: 'Space Mono', monospace; letter-spacing: 1px; color: var(--admin-light); margin-bottom: 6px; }
+  .admin-field input {
+    width: 100%; padding: 11px 14px;
+    background: rgba(244,240,232,.06);
+    border: 1px solid rgba(108,59,191,.2);
+    border-radius: var(--r); color: var(--paper);
+    font-family: 'DM Sans', sans-serif; font-size: 14px; outline: none; transition: border-color .2s;
+  }
+  .admin-field input:focus { border-color: var(--admin-light); }
+  .admin-field input[type="date"] { color-scheme: dark; }
+  .btn-admin {
+    width: 100%; padding: 12px;
+    background: var(--admin); border: none; border-radius: var(--r);
+    color: white; font-family: 'Space Mono', monospace;
+    font-size: 13px; font-weight: 700; letter-spacing: 1.5px;
+    cursor: pointer; transition: all .2s; margin-top: 6px;
+  }
+  .btn-admin:hover { background: var(--admin-light); transform: translateY(-1px); box-shadow: 0 8px 24px rgba(108,59,191,.4); }
+  .admin-error { color: #e74c3c; font-size: 12px; font-family: 'Space Mono', monospace; margin-top: 8px; min-height: 18px; }
+  .admin-success { color: var(--green-light); font-size: 12px; font-family: 'Space Mono', monospace; margin-top: 8px; min-height: 18px; }
+  .voter-registry {
+    max-height: 500px; overflow-y: auto;
+  }
+  .voter-registry::-webkit-scrollbar { width: 4px; }
+  .voter-registry::-webkit-scrollbar-track { background: rgba(244,240,232,.05); border-radius: 2px; }
+  .voter-registry::-webkit-scrollbar-thumb { background: rgba(108,59,191,.4); border-radius: 2px; }
+  .registry-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .registry-table thead tr { background: rgba(108,59,191,.12); border-bottom: 1px solid rgba(108,59,191,.2); position: sticky; top: 0; }
+  .registry-table th { padding: 10px 12px; text-align: left; font-family: 'Space Mono', monospace; font-size: 10px; letter-spacing: 1.5px; color: var(--admin-light); font-weight: 700; }
+  .registry-table td { padding: 10px 12px; border-bottom: 1px solid rgba(244,240,232,.05); color: rgba(244,240,232,.75); vertical-align: middle; }
+  .registry-table tbody tr:hover td { background: rgba(108,59,191,.07); }
+  .registry-table .td-vid { font-family: 'Space Mono', monospace; font-size: 11px; color: var(--admin-light); }
+  .registry-empty { padding: 32px; text-align: center; color: rgba(244,240,232,.3); font-size: 13px; font-family: 'Space Mono', monospace; }
+  .delete-btn {
+    background: rgba(192,57,43,.15); border: 1px solid rgba(192,57,43,.3);
+    color: #e74c3c; border-radius: 4px; padding: 4px 10px;
+    font-size: 11px; font-family: 'Space Mono', monospace;
+    cursor: pointer; transition: all .2s;
+  }
+  .delete-btn:hover { background: rgba(192,57,43,.3); }
+  .voted-tag { display: inline-block; background: rgba(39,174,96,.15); border: 1px solid rgba(39,174,96,.3); color: var(--green-light); border-radius: 10px; padding: 2px 8px; font-size: 10px; font-family: 'Space Mono', monospace; }
+  .unvoted-tag { display: inline-block; background: rgba(244,240,232,.06); border: 1px solid rgba(244,240,232,.15); color: rgba(244,240,232,.4); border-radius: 10px; padding: 2px 8px; font-size: 10px; font-family: 'Space Mono', monospace; }
+  .registry-stats { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  .stat-chip { background: rgba(108,59,191,.1); border: 1px solid rgba(108,59,191,.25); border-radius: 20px; padding: 6px 14px; font-size: 12px; color: var(--admin-light); font-family: 'Space Mono', monospace; }
+  .admin-actions-row { display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
+  .btn-admin-secondary { flex: 1; padding: 11px; background: transparent; border: 1px solid rgba(108,59,191,.3); border-radius: var(--r); color: var(--admin-light); font-family: 'Space Mono', monospace; font-size: 12px; letter-spacing: 1px; cursor: pointer; transition: all .2s; }
+  .btn-admin-secondary:hover { background: rgba(108,59,191,.15); }
+  .btn-danger { background: rgba(192,57,43,.2); border-color: rgba(192,57,43,.4); color: #e74c3c; }
+  .btn-danger:hover { background: rgba(192,57,43,.35) !important; }
+  .admin-session-info {
+    display: flex; align-items: center; gap: 8px;
+    background: rgba(108,59,191,.1); border: 1px solid rgba(108,59,191,.25);
+    border-radius: 20px; padding: 6px 14px;
+    font-size: 12px; color: var(--admin-light); font-family: 'Space Mono', monospace;
+  }
+  .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--admin-light); animation: pulse 1.5s infinite; }
+  .import-area {
+    background: rgba(108,59,191,.05); border: 1px dashed rgba(108,59,191,.3);
+    border-radius: var(--r); padding: 14px; text-align: center; margin-top: 10px; cursor: pointer;
+    transition: all .2s; font-size: 13px; color: rgba(244,240,232,.4);
+  }
+  .import-area:hover { border-color: var(--admin-light); color: var(--admin-light); background: rgba(108,59,191,.1); }
+
+  /* ─── ADMIN AUTH ─────────────────── */
+  #screen-admin-auth { align-items: center; justify-content: center; padding: 40px 20px; }
+  .admin-auth-card {
+    background: rgba(108,59,191,.05);
+    border: 1px solid rgba(108,59,191,.25);
+    border-radius: 16px; padding: 56px 48px;
+    width: 100%; max-width: 440px; text-align: center;
+    backdrop-filter: blur(20px); box-shadow: 0 32px 80px rgba(0,0,0,.5);
+    animation: slideUp .5s ease;
+  }
+  .admin-auth-card h1 { font-family: 'Bebas Neue', sans-serif; font-size: 36px; letter-spacing: 3px; color: var(--admin-light); margin-bottom: 8px; }
+  .admin-auth-card p { color: rgba(244,240,232,.45); font-size: 14px; margin-bottom: 36px; line-height: 1.6; }
+  .admin-auth-card .pin-dot { border-color: rgba(108,59,191,.4); }
+  .admin-auth-card .pin-dot.filled { background: var(--admin-light); border-color: var(--admin-light); box-shadow: 0 0 12px rgba(155,89,182,.6); }
+  .admin-auth-card .key:hover { background: rgba(108,59,191,.2); border-color: rgba(108,59,191,.5); color: var(--admin-light); }
+  .admin-auth-card .key.wide:hover { background: var(--admin); color: white; }
+  .admin-auth-card .auth-error { color: #e74c3c; }
+  .back-link { margin-top: 16px; color: rgba(244,240,232,.3); font-size: 12px; font-family: 'Space Mono', monospace; cursor: pointer; transition: color .2s; }
+  .back-link:hover { color: rgba(244,240,232,.6); }
+
+  /* ─── SESSION TIMEOUT ────────────── */
+  .session-bar {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 300;
+    background: rgba(108,59,191,.9); backdrop-filter: blur(8px);
+    padding: 12px 24px; display: flex; align-items: center; justify-content: space-between;
+    font-family: 'Space Mono', monospace; font-size: 13px;
+    transform: translateY(100%); transition: transform .3s ease;
+  }
+  .session-bar.visible { transform: translateY(0); }
+  .session-bar-extend { background: white; color: var(--ink); border: none; border-radius: 4px; padding: 6px 14px; font-family: 'Space Mono', monospace; font-size: 12px; cursor: pointer; font-weight: 700; }
+
+  @media(max-width:600px) {
+    header { padding: 16px 20px; }
+    .auth-card { padding: 40px 24px; }
+    .admin-auth-card { padding: 40px 24px; }
+    .admin-body { padding: 20px; }
+    #screen-results { padding: 32px 20px; }
+    .vote-hero, .parties-section, .vote-action { padding-left: 20px; padding-right: 20px; }
+    .log-section { padding: 0 20px 32px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ════════════════════════════════════════════
+     SCREEN 1 — PIN AUTH
+════════════════════════════════════════════ -->
+<div id="screen-auth" class="screen active">
+  <header>
+    <div class="logo">Elect<span>Vault</span></div>
+    <div class="badge">🔒 SECURE VOTING</div>
+  </header>
+  <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:40px 20px;">
+    <div class="auth-card" id="auth-card-el">
+      <span class="auth-icon">🗳️</span>
+      <h1>ACCESS PORTAL</h1>
+      <p>Enter the 4-digit access code to begin the voting session.</p>
+      <div class="pin-row">
+        <div class="pin-dot" id="dot0"></div>
+        <div class="pin-dot" id="dot1"></div>
+        <div class="pin-dot" id="dot2"></div>
+        <div class="pin-dot" id="dot3"></div>
+      </div>
+      <div class="numpad">
+        <button class="key" onclick="pressKey('1')">1</button>
+        <button class="key" onclick="pressKey('2')">2</button>
+        <button class="key" onclick="pressKey('3')">3</button>
+        <button class="key" onclick="pressKey('4')">4</button>
+        <button class="key" onclick="pressKey('5')">5</button>
+        <button class="key" onclick="pressKey('6')">6</button>
+        <button class="key" onclick="pressKey('7')">7</button>
+        <button class="key" onclick="pressKey('8')">8</button>
+        <button class="key" onclick="pressKey('9')">9</button>
+        <button class="key danger" onclick="clearAll()">✕</button>
+        <button class="key" onclick="pressKey('0')">0</button>
+        <button class="key danger" onclick="clearPin()">⌫</button>
+      </div>
+      <div class="attempt-dots" id="attempt-dots">
+        <div class="attempt-dot" id="ad0"></div>
+        <div class="attempt-dot" id="ad1"></div>
+        <div class="attempt-dot" id="ad2"></div>
+      </div>
+      <div class="auth-error" id="auth-error"></div>
+      <div class="lockout-warning" id="lockout-warning">🔒 Too many failed attempts. Please wait <span id="lockout-countdown">30</span>s.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════
+     SCREEN 1B — ADMIN PIN AUTH
+════════════════════════════════════════════ -->
+<div id="screen-admin-auth" class="screen">
+  <header>
+    <div class="logo">Elect<span>Vault</span></div>
+    <div class="badge admin-badge">⚙️ ADMIN ACCESS</div>
+  </header>
+  <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:40px 20px;">
+    <div class="admin-auth-card" id="admin-auth-card-el">
+      <span class="auth-icon">🛡️</span>
+      <h1>ADMIN PANEL</h1>
+      <p>This area is restricted. Enter the 4-digit admin code to manage the voter registry.</p>
+      <div class="pin-row">
+        <div class="pin-dot" id="adot0"></div>
+        <div class="pin-dot" id="adot1"></div>
+        <div class="pin-dot" id="adot2"></div>
+        <div class="pin-dot" id="adot3"></div>
+      </div>
+      <div class="numpad">
+        <button class="key" onclick="adminPressKey('1')">1</button>
+        <button class="key" onclick="adminPressKey('2')">2</button>
+        <button class="key" onclick="adminPressKey('3')">3</button>
+        <button class="key" onclick="adminPressKey('4')">4</button>
+        <button class="key" onclick="adminPressKey('5')">5</button>
+        <button class="key" onclick="adminPressKey('6')">6</button>
+        <button class="key" onclick="adminPressKey('7')">7</button>
+        <button class="key" onclick="adminPressKey('8')">8</button>
+        <button class="key" onclick="adminPressKey('9')">9</button>
+        <button class="key danger" onclick="adminClearAll()">✕</button>
+        <button class="key" onclick="adminPressKey('0')">0</button>
+        <button class="key danger" onclick="adminClearPin()">⌫</button>
+      </div>
+      <div class="auth-error" id="admin-auth-error"></div>
+      <div class="back-link" onclick="showScreen('screen-auth')">← Back to Voting Portal</div>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════
+     SCREEN 2 — VOTER IDENTITY
+════════════════════════════════════════════ -->
+<div id="screen-identity" class="screen">
+  <header>
+    <div class="logo">Elect<span>Vault</span></div>
+    <div class="badge">🟢 AUTHENTICATED</div>
+  </header>
+  <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:40px 20px;">
+    <div class="identity-card">
+      <h2>VOTER VERIFICATION</h2>
+      <p>Enter your registered details to proceed to the ballot. Your information will be verified against the voter registry.</p>
+      <div class="field">
+        <label>FULL NAME</label>
+        <input type="text" id="voter-name" placeholder="As on Voter ID card" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>VOTER ID NUMBER</label>
+        <input type="text" id="voter-id" placeholder="e.g. MH2024001" autocomplete="off" style="text-transform:uppercase">
+      </div>
+      <div class="field">
+        <label>DATE OF BIRTH</label>
+        <input type="date" id="voter-dob">
+      </div>
+      <div class="identity-error" id="identity-error"></div>
+      <button class="btn-primary" onclick="proceedToVote()">VERIFY & PROCEED →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════
+     SCREEN 3 — BALLOT
+════════════════════════════════════════════ -->
+<div id="screen-vote" class="screen">
+  <header>
+    <div class="logo">Elect<span>Vault</span></div>
+    <div class="badge">🗳️ CASTING VOTE</div>
+  </header>
+  <div class="vote-hero">
+    <h2>CAST YOUR <span>VOTE</span></h2>
+    <p>Select the party you wish to vote for. Your choice is confidential.</p>
+    <div class="voter-chip">👤 <span id="voter-display"></span></div>
+  </div>
+  <div class="parties-section">
+    <div class="section-label">SELECT A PARTY</div>
+    <div class="parties-grid" id="parties-grid"></div>
+  </div>
+  <div class="vote-action">
+    <div class="selected-label">Selected: <strong id="selection-label">None</strong></div>
+    <button class="btn-vote" id="btn-cast" onclick="openConfirm()">🗳️ CAST VOTE</button>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════
+     SCREEN 4 — SUCCESS
+════════════════════════════════════════════ -->
+<div id="screen-success" class="screen">
+  <header>
+    <div class="logo">Elect<span>Vault</span></div>
+    <div class="badge">✅ VOTE CAST</div>
+  </header>
+  <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:40px 20px;">
+    <div class="success-card">
+      <div class="success-icon" style="animation:spinIn .5s cubic-bezier(.34,1.56,.64,1) both">✅</div>
+      <h2 style="font-family:'Bebas Neue',sans-serif;font-size:34px;letter-spacing:3px;color:var(--green-light);margin-bottom:8px;">VOTE RECORDED</h2>
+      <p style="color:rgba(244,240,232,.5);font-size:14px;">Your vote has been securely recorded and cannot be changed.</p>
+      <div class="receipt">
+        <div class="receipt-row"><span class="label">VOTER</span><span class="value" id="r-voter"></span></div>
+        <div class="receipt-row"><span class="label">VOTER ID</span><span class="value" id="r-vid"></span></div>
+        <div class="receipt-row"><span class="label">TIME</span><span class="value" id="r-time"></span></div>
+        <div class="receipt-row"><span class="label">RECEIPT HASH</span><span class="value hash" id="r-hash"></span></div>
+      </div>
+      <p style="font-size:12px;color:rgba(244,240,232,.3);font-family:'Space Mono',monospace;margin-bottom:12px;">🔒 Your specific vote choice is kept private in the audit log.</p>
+      <div class="auto-redirect">Redirecting in <strong id="countdown-num">3</strong>s...</div>
+      <div class="success-actions" style="margin-top:12px;">
+        <button class="btn-results" onclick="showResults()">VIEW RESULTS</button>
+        <button class="btn-results" style="background:var(--slate);" onclick="newVoter()">NEXT VOTER</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════
+     SCREEN 5 — RESULTS
+════════════════════════════════════════════ -->
+<div id="screen-results" class="screen">
+  <header>
+    <div class="logo">Elect<span>Vault</span></div>
+    <div class="badge">📊 LIVE RESULTS</div>
+  </header>
+  <div class="results-header">
+    <h2>ELECTION <span>RESULTS</span></h2>
+    <p style="font-family:'Space Mono',monospace;font-size:12px;color:rgba(244,240,232,.4);">REAL-TIME TALLY</p>
+    <div class="total-votes">🗳️ Total Votes Cast: <strong id="total-count">0</strong></div>
+  </div>
+  <div class="results-list" id="results-list"></div>
+  <div class="results-actions">
+    <button class="btn-secondary" onclick="newVoter()">← NEXT VOTER</button>
+    <button class="btn-secondary" onclick="openRestart()">🔄 RESET ELECTION</button>
+  </div>
+  <div class="log-section" style="margin-top:40px;">
+    <div class="section-label" style="padding: 0 0 20px 0;">AUDIT LOG</div>
+    <div class="log-table-wrap">
+      <table class="log-table">
+        <thead><tr>
+          <th>#</th><th>VOTER</th><th>VOTER ID</th><th>STATUS</th><th>TIME</th><th>RECEIPT</th>
+        </tr></thead>
+        <tbody id="log-body"></tbody>
+      </table>
+      <div class="log-empty" id="log-empty" style="display:none;">No votes recorded yet.</div>
+    </div>
+  </div>
+  <div class="privacy-note" style="padding-bottom:48px;">🔒 Vote choices are not shown in the audit log to protect ballot secrecy.</div>
+</div>
+
+<!-- ════════════════════════════════════════════
+     SCREEN 6 — ADMIN PANEL
+════════════════════════════════════════════ -->
+<div id="screen-admin" class="screen">
+  <header>
+    <div class="logo">Elect<span>Vault</span></div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <div class="admin-session-info"><div class="pulse-dot"></div>ADMIN SESSION · <span id="admin-session-timer">15:00</span></div>
+      <button class="btn-admin-secondary" style="padding:8px 16px;font-size:11px;" onclick="exitAdmin()">EXIT ADMIN</button>
+    </div>
+  </header>
+  <div class="admin-hero">
+    <h2>VOTER <span>REGISTRY</span></h2>
+    <p>Manage registered voters. Only IDs in this registry can cast votes.</p>
+  </div>
+  <div class="admin-body">
+    <div class="admin-grid">
+      <!-- ADD VOTER FORM -->
+      <div class="admin-panel-box">
+        <h3>ADD VOTER</h3>
+        <p>Register a new voter to the official registry.</p>
+        <div class="admin-field">
+          <label>FULL NAME *</label>
+          <input type="text" id="reg-name" placeholder="Full legal name" autocomplete="off">
+        </div>
+        <div class="admin-field">
+          <label>VOTER ID NUMBER *</label>
+          <input type="text" id="reg-vid" placeholder="e.g. MH2024001" autocomplete="off" style="text-transform:uppercase">
+        </div>
+        <div class="admin-field">
+          <label>DATE OF BIRTH *</label>
+          <input type="date" id="reg-dob">
+        </div>
+        <div class="admin-field">
+          <label>CONSTITUENCY</label>
+          <input type="text" id="reg-constituency" placeholder="e.g. Mumbai North" autocomplete="off">
+        </div>
+        <div class="admin-field">
+          <label>PHONE (optional)</label>
+          <input type="tel" id="reg-phone" placeholder="+91 XXXXXXXXXX" autocomplete="off">
+        </div>
+        <div class="admin-error" id="reg-error"></div>
+        <div class="admin-success" id="reg-success"></div>
+        <button class="btn-admin" onclick="addVoter()">+ REGISTER VOTER</button>
+        <div style="margin-top:20px;border-top:1px solid rgba(108,59,191,.15);padding-top:20px;">
+          <h3 style="font-size:18px;margin-bottom:6px;">BULK IMPORT</h3>
+          <p style="font-size:12px;color:rgba(244,240,232,.35);margin-bottom:10px;">Paste CSV data: Name, VoterID, DOB (YYYY-MM-DD), Constituency</p>
+          <textarea id="csv-input" placeholder="John Doe,MH2024001,1990-05-15,Mumbai North&#10;Jane Smith,MH2024002,1985-11-22,Mumbai South" style="width:100%;height:80px;background:rgba(244,240,232,.06);border:1px solid rgba(108,59,191,.2);border-radius:var(--r);color:var(--paper);font-family:'Space Mono',monospace;font-size:11px;padding:10px;outline:none;resize:vertical;"></textarea>
+          <button class="btn-admin" style="margin-top:8px;background:rgba(108,59,191,.5);" onclick="bulkImport()">📥 IMPORT CSV</button>
+          <div class="admin-success" id="csv-success"></div>
+        </div>
+      </div>
+      <!-- REGISTRY TABLE -->
+      <div class="admin-panel-box">
+        <h3>REGISTERED VOTERS</h3>
+        <p>Current voter registry. Voters can only vote if their ID is listed here.</p>
+        <div class="registry-stats">
+          <div class="stat-chip">📋 Total: <strong id="stat-total">0</strong></div>
+          <div class="stat-chip">✅ Voted: <strong id="stat-voted">0</strong></div>
+          <div class="stat-chip">⏳ Pending: <strong id="stat-pending">0</strong></div>
+        </div>
+        <div class="voter-registry">
+          <table class="registry-table">
+            <thead><tr>
+              <th>NAME</th><th>VOTER ID</th><th>CONSTITUENCY</th><th>STATUS</th><th></th>
+            </tr></thead>
+            <tbody id="registry-body"></tbody>
+          </table>
+          <div class="registry-empty" id="registry-empty">No voters registered yet. Add voters using the form.</div>
+        </div>
+        <div class="admin-actions-row">
+          <button class="btn-admin-secondary" onclick="exportRegistry()">📤 EXPORT CSV</button>
+          <button class="btn-admin-secondary btn-danger" onclick="clearRegistry()">🗑️ CLEAR ALL</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════
+     CONFIRM MODAL
+════════════════════════════════════════════ -->
+<div id="confirm-modal" class="modal-overlay">
+  <div class="modal" id="confirm-modal-inner">
+    <h3>CONFIRM VOTE</h3>
+    <p>You are about to cast your final vote for:</p>
+    <div class="modal-party">
+      <div class="symbol" id="m-symbol"></div>
+      <div class="info">
+        <div class="name" id="m-name"></div>
+        <div class="abbr" id="m-abbr"></div>
+      </div>
+    </div>
+    <div class="dob-verify-row">
+      <span class="dob-label">CONFIRM DATE OF BIRTH (DD / MM / YYYY)</span>
+      <div class="dob-inputs">
+        <input type="number" id="dob-dd" min="1" max="31" placeholder="DD" maxlength="2">
+        <span class="dob-sep">/</span>
+        <input type="number" id="dob-mm" min="1" max="12" placeholder="MM" maxlength="2">
+        <span class="dob-sep">/</span>
+        <input type="number" id="dob-yyyy" min="1900" max="2099" placeholder="YYYY" maxlength="4">
+      </div>
+      <div class="dob-error" id="dob-error"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeConfirm()">CANCEL</button>
+      <button class="btn-confirm" onclick="verifyDobAndCast()">✓ CONFIRM VOTE</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════
+     RESTART MODAL
+════════════════════════════════════════════ -->
+<div id="restart-modal" class="modal-overlay">
+  <div class="modal">
+    <h3>⚠️ RESET ELECTION</h3>
+    <p>This will permanently erase all vote data. Enter the admin PIN to confirm.</p>
+    <div class="rpin-row">
+      <div class="rpin-dot" id="rdot0"></div>
+      <div class="rpin-dot" id="rdot1"></div>
+      <div class="rpin-dot" id="rdot2"></div>
+      <div class="rpin-dot" id="rdot3"></div>
+    </div>
+    <div class="numpad">
+      <button class="key" onclick="rKey('1')">1</button>
+      <button class="key" onclick="rKey('2')">2</button>
+      <button class="key" onclick="rKey('3')">3</button>
+      <button class="key" onclick="rKey('4')">4</button>
+      <button class="key" onclick="rKey('5')">5</button>
+      <button class="key" onclick="rKey('6')">6</button>
+      <button class="key" onclick="rKey('7')">7</button>
+      <button class="key" onclick="rKey('8')">8</button>
+      <button class="key" onclick="rKey('9')">9</button>
+      <button class="key danger" onclick="rClearAll()">✕</button>
+      <button class="key" onclick="rKey('0')">0</button>
+      <button class="key danger" onclick="rClear()">⌫</button>
+    </div>
+    <div class="auth-error" id="restart-error"></div>
+    <div class="modal-actions" style="margin-top:16px;">
+      <button class="btn-cancel" onclick="closeRestart()">CANCEL</button>
+    </div>
+  </div>
+</div>
+
+<!-- Session timeout bar -->
+<div class="session-bar" id="session-bar">
+  ⏰ Session expiring soon...
+  <button class="session-bar-extend" onclick="extendSession()">EXTEND SESSION</button>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+// CONFIGURATION — Change these in production
+// ═══════════════════════════════════════════════
+const VOTER_PIN        = '1234';   // Operator entry PIN
+const ADMIN_PIN        = '6969';   // Admin panel PIN
+const RESTART_PIN      = '1234';   // Reset election PIN
+const MAX_ATTEMPTS     = 3;        // Lockout after N failed PINs
+const LOCKOUT_SECONDS  = 30;       // Lockout duration
+const SESSION_TIMEOUT  = 15 * 60;  // Admin session (seconds)
+
+const PARTIES = [
+  { id:'bjp',  name:'Bharatiya Janata Party', abbr:'BJP',           symbol:'🪷', color:'#FF6600', desc:'Nationalism, development and cultural values for a strong India.' },
+  { id:'inc',  name:'Indian National Congress', abbr:'CONGRESS',    symbol:'✋', color:'#138808', desc:'Secularism, democracy and social justice for all Indians.' },
+  { id:'jds',  name:'Janata Dal (Secular)', abbr:'JDS',             symbol:'🌾', color:'#006400', desc:"Farmers' welfare, secular values and regional development." },
+  { id:'dmk',  name:'Dravida Munnetra Kazhagam', abbr:'DMK',        symbol:'🌅', color:'#CC0000', desc:'Dravidian ideology, social equality and Tamil pride.' },
+  { id:'aap',  name:'Aam Aadmi Party', abbr:'AAP',                  symbol:'🧹', color:'#0080FF', desc:'Anti-corruption governance, education and healthcare for common people.' },
+  { id:'sp',   name:'Samajwadi Party', abbr:'SAMAJ WADI PARTY',     symbol:'🚲', color:'#E02020', desc:'Socialism, secularism and social justice for backward classes.' },
+];
+
+// ═══════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════
+let votes      = {};   // { partyId: count }
+let voted      = {};   // { voterId: true }  — no party stored (ballot secrecy)
+let voteLog    = [];   // [ { name, vid, time, hash } ] — no party
+let registry   = [];   // [ { name, vid, dob, constituency, phone } ]
+let currentVoter  = null;
+let selectedParty = null;
+
+// Auth state
+let pin = '';
+let failedAttempts = 0;
+let lockoutTimer   = null;
+let lockedUntil    = 0;
+
+// Admin auth state
+let adminPin = '';
+let adminSessionTimer = null;
+let adminSecondsLeft  = SESSION_TIMEOUT;
+
+// ═══════════════════════════════════════════════
+// PERSISTENCE — sessionStorage (cleared on tab close)
+// ═══════════════════════════════════════════════
+function loadState() {
+  try {
+    votes    = JSON.parse(sessionStorage.getItem('ev_votes')    || '{}');
+    voted    = JSON.parse(sessionStorage.getItem('ev_voted')    || '{}');
+    voteLog  = JSON.parse(sessionStorage.getItem('ev_log')      || '[]');
+    registry = JSON.parse(sessionStorage.getItem('ev_registry') || '[]');
+    failedAttempts = parseInt(sessionStorage.getItem('ev_fails') || '0');
+    lockedUntil    = parseInt(sessionStorage.getItem('ev_lockout') || '0');
+  } catch(e) { console.warn('State load error', e); }
+}
+function saveState() {
+  sessionStorage.setItem('ev_votes',    JSON.stringify(votes));
+  sessionStorage.setItem('ev_voted',    JSON.stringify(voted));
+  sessionStorage.setItem('ev_log',      JSON.stringify(voteLog));
+  sessionStorage.setItem('ev_registry', JSON.stringify(registry));
+  sessionStorage.setItem('ev_fails',    failedAttempts);
+  sessionStorage.setItem('ev_lockout',  lockedUntil);
+}
+
+// ═══════════════════════════════════════════════
+// SCREEN NAVIGATION
+// ═══════════════════════════════════════════════
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  window.scrollTo(0, 0);
+}
+
+// ═══════════════════════════════════════════════
+// MAIN PIN AUTH — with lockout & brute-force protection
+// ═══════════════════════════════════════════════
+function pressKey(k) {
+  if (isLockedOut()) return;
+  if (pin.length >= 4) return;
+  pin += k;
+  document.getElementById('dot' + (pin.length - 1)).classList.add('filled');
+  if (pin.length === 4) setTimeout(checkPin, 200);
+}
+function clearPin() {
+  if (!pin.length) return;
+  document.getElementById('dot' + (pin.length - 1)).classList.remove('filled');
+  pin = pin.slice(0, -1);
+}
+function clearAll() {
+  for (let i = 0; i < 4; i++) document.getElementById('dot'+i).classList.remove('filled');
+  pin = '';
+}
+
+function isLockedOut() {
+  return Date.now() < lockedUntil;
+}
+
+function startLockout() {
+  lockedUntil = Date.now() + LOCKOUT_SECONDS * 1000;
+  saveState();
+  const warning = document.getElementById('lockout-warning');
+  warning.style.display = 'block';
+  let remaining = LOCKOUT_SECONDS;
+  document.getElementById('lockout-countdown').textContent = remaining;
+  const interval = setInterval(() => {
+    remaining--;
+    const el = document.getElementById('lockout-countdown');
+    if (el) el.textContent = remaining;
+    if (remaining <= 0) {
+      clearInterval(interval);
+      warning.style.display = 'none';
+      failedAttempts = 0;
+      saveState();
+      updateAttemptDots();
+      document.getElementById('auth-error').textContent = '';
+    }
+  }, 1000);
+}
+
+function updateAttemptDots() {
+  for (let i = 0; i < MAX_ATTEMPTS; i++) {
+    const d = document.getElementById('ad' + i);
+    if (d) d.className = 'attempt-dot' + (i < failedAttempts ? ' used' : '');
+  }
+}
+
+function checkPin() {
+  if (isLockedOut()) { clearAll(); pin = ''; return; }
+
+  // Check admin PIN first
+  if (pin === ADMIN_PIN) {
+    pin = ''; clearAll();
+    document.getElementById('auth-error').textContent = '';
+    showScreen('screen-admin-auth');
+    return;
+  }
+
+  if (pin === VOTER_PIN) {
+    failedAttempts = 0;
+    saveState();
+    updateAttemptDots();
+    pin = ''; clearAll();
+    document.getElementById('auth-error').textContent = '';
+    showScreen('screen-identity');
+  } else {
+    failedAttempts++;
+    saveState();
+    updateAttemptDots();
+    document.getElementById('auth-error').textContent = `✕ Incorrect PIN. ${MAX_ATTEMPTS - failedAttempts} attempt(s) remaining.`;
+    document.getElementById('auth-card-el').classList.add('shake');
+    setTimeout(() => document.getElementById('auth-card-el').classList.remove('shake'), 300);
+    setTimeout(clearAll, 400);
+    pin = '';
+    if (failedAttempts >= MAX_ATTEMPTS) {
+      startLockout();
+      document.getElementById('auth-error').textContent = '';
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════
+// ADMIN PIN AUTH
+// ═══════════════════════════════════════════════
+function adminPressKey(k) {
+  if (adminPin.length >= 4) return;
+  adminPin += k;
+  document.getElementById('adot' + (adminPin.length - 1)).classList.add('filled');
+  if (adminPin.length === 4) setTimeout(checkAdminPin, 200);
+}
+function adminClearPin() {
+  if (!adminPin.length) return;
+  document.getElementById('adot' + (adminPin.length - 1)).classList.remove('filled');
+  adminPin = adminPin.slice(0, -1);
+}
+function adminClearAll() {
+  for (let i = 0; i < 4; i++) { const d = document.getElementById('adot'+i); if(d) d.classList.remove('filled'); }
+  adminPin = '';
+}
+function checkAdminPin() {
+  if (adminPin === ADMIN_PIN) {
+    adminPin = ''; adminClearAll();
+    document.getElementById('admin-auth-error').textContent = '';
+    startAdminSession();
+    renderRegistry();
+    showScreen('screen-admin');
+  } else {
+    document.getElementById('admin-auth-error').textContent = '✕ Incorrect admin code.';
+    document.getElementById('admin-auth-card-el').classList.add('shake');
+    setTimeout(() => document.getElementById('admin-auth-card-el').classList.remove('shake'), 300);
+    setTimeout(adminClearAll, 400);
+    adminPin = '';
+  }
+}
+
+// ═══════════════════════════════════════════════
+// ADMIN SESSION TIMER
+// ═══════════════════════════════════════════════
+function startAdminSession() {
+  adminSecondsLeft = SESSION_TIMEOUT;
+  if (adminSessionTimer) clearInterval(adminSessionTimer);
+  adminSessionTimer = setInterval(() => {
+    adminSecondsLeft--;
+    updateAdminTimer();
+    if (adminSecondsLeft <= 60) {
+      document.getElementById('session-bar').classList.add('visible');
+    }
+    if (adminSecondsLeft <= 0) {
+      clearInterval(adminSessionTimer);
+      document.getElementById('session-bar').classList.remove('visible');
+      exitAdmin();
+    }
+  }, 1000);
+  updateAdminTimer();
+}
+function updateAdminTimer() {
+  const m = Math.floor(adminSecondsLeft / 60).toString().padStart(2,'0');
+  const s = (adminSecondsLeft % 60).toString().padStart(2,'0');
+  const el = document.getElementById('admin-session-timer');
+  if (el) el.textContent = m + ':' + s;
+}
+function extendSession() {
+  adminSecondsLeft = SESSION_TIMEOUT;
+  document.getElementById('session-bar').classList.remove('visible');
+}
+function exitAdmin() {
+  if (adminSessionTimer) clearInterval(adminSessionTimer);
+  adminSessionTimer = null;
+  document.getElementById('session-bar').classList.remove('visible');
+  // Clear form
+  ['reg-name','reg-vid','reg-constituency','reg-phone'].forEach(id => {
+    const el = document.getElementById(id); if(el) el.value='';
+  });
+  const dobEl = document.getElementById('reg-dob'); if(dobEl) dobEl.value='';
+  showScreen('screen-auth');
+  clearAll(); pin = '';
+}
+
+// ═══════════════════════════════════════════════
+// VOTER IDENTITY — registry check
+// ═══════════════════════════════════════════════
+function proceedToVote() {
+  const name = document.getElementById('voter-name').value.trim();
+  const vid  = document.getElementById('voter-id').value.trim().toUpperCase();
+  const dob  = document.getElementById('voter-dob').value;
+  const err  = document.getElementById('identity-error');
+
+  if (!name) { err.textContent = '✕ Please enter your full name.'; return; }
+  if (!vid)  { err.textContent = '✕ Please enter your Voter ID.'; return; }
+  if (!dob)  { err.textContent = '✕ Please enter your Date of Birth.'; return; }
+
+  // Age check
+  const today = new Date();
+  const birth = new Date(dob);
+  let age = today.getFullYear() - birth.getFullYear();
+  const m = today.getMonth() - birth.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
+  if (age < 18) { err.textContent = '⚠️ Voter must be at least 18 years old.'; return; }
+  if (age > 120) { err.textContent = '⚠️ Invalid date of birth.'; return; }
+
+  // ── REGISTRY CHECK ──────────────────────────
+  if (registry.length === 0) {
+    err.textContent = '⚠️ No voters have been registered yet. Contact the election officer.';
+    return;
+  }
+  const regEntry = registry.find(v => v.vid === vid);
+  if (!regEntry) {
+    err.textContent = '✕ Voter ID not found in the registry. Contact the election officer.';
+    return;
+  }
+  // Verify name matches (case-insensitive)
+  if (regEntry.name.toLowerCase().trim() !== name.toLowerCase()) {
+    err.textContent = '✕ Name does not match registry records.';
+    return;
+  }
+  // Verify DOB matches
+  if (regEntry.dob !== dob) {
+    err.textContent = '✕ Date of birth does not match registry records.';
+    return;
+  }
+
+  // Already voted?
+  if (voted[vid]) {
+    err.textContent = '⚠️ This Voter ID has already cast a vote in this session.';
+    return;
+  }
+
+  err.textContent = '';
+  currentVoter = { name, vid, dob };
+  document.getElementById('voter-display').textContent = name + ' · ' + vid;
+  buildBallot();
+  showScreen('screen-vote');
+}
+
+// ═══════════════════════════════════════════════
+// BALLOT
+// ═══════════════════════════════════════════════
+function buildBallot() {
+  selectedParty = null;
+  const grid = document.getElementById('parties-grid');
+  grid.innerHTML = '';
+  PARTIES.forEach(p => {
+    const card = document.createElement('div');
+    card.className = 'party-card';
+    card.style.setProperty('--party-color', p.color);
+    card.id = 'card-' + p.id;
+    card.innerHTML = `
+      <div class="check-badge">✓</div>
+      <span class="party-symbol">${p.symbol}</span>
+      <div class="party-name">${p.name}</div>
+      <div class="party-abbr">${p.abbr}</div>
+      <div class="party-desc">${p.desc}</div>
+    `;
+    card.onclick = () => selectParty(p.id);
+    grid.appendChild(card);
+  });
+  updateCastButton();
+}
+function selectParty(id) {
+  document.querySelectorAll('.party-card').forEach(c => c.classList.remove('selected'));
+  document.getElementById('card-' + id).classList.add('selected');
+  selectedParty = id;
+  const p = PARTIES.find(x => x.id === id);
+  document.getElementById('selection-label').textContent = p.symbol + ' ' + p.name;
+  updateCastButton();
+}
+function updateCastButton() {
+  const btn = document.getElementById('btn-cast');
+  if (selectedParty) btn.classList.add('enabled'); else btn.classList.remove('enabled');
+}
+
+// ═══════════════════════════════════════════════
+// CONFIRM MODAL
+// ═══════════════════════════════════════════════
+function openConfirm() {
+  if (!selectedParty) return;
+  const p = PARTIES.find(x => x.id === selectedParty);
+  document.getElementById('m-symbol').textContent = p.symbol;
+  document.getElementById('m-name').textContent   = p.name;
+  document.getElementById('m-abbr').textContent   = p.abbr;
+  document.getElementById('dob-dd').value = '';
+  document.getElementById('dob-mm').value = '';
+  document.getElementById('dob-yyyy').value = '';
+  document.getElementById('dob-error').textContent = '';
+  document.getElementById('confirm-modal').classList.add('open');
+  setTimeout(() => document.getElementById('dob-dd').focus(), 200);
+}
+function closeConfirm() {
+  document.getElementById('confirm-modal').classList.remove('open');
+}
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('dob-dd').addEventListener('input', function(){
+    if (this.value.length >= 2) document.getElementById('dob-mm').focus();
+  });
+  document.getElementById('dob-mm').addEventListener('input', function(){
+    if (this.value.length >= 2) document.getElementById('dob-yyyy').focus();
+  });
+});
+function verifyDobAndCast() {
+  const dd   = document.getElementById('dob-dd').value.trim().padStart(2,'0');
+  const mm   = document.getElementById('dob-mm').value.trim().padStart(2,'0');
+  const yyyy = document.getElementById('dob-yyyy').value.trim();
+  const errEl = document.getElementById('dob-error');
+  if (!dd || !mm || !yyyy || yyyy.length !== 4) {
+    errEl.textContent = '✕ Enter a valid date (DD / MM / YYYY).';
+    document.getElementById('confirm-modal-inner').classList.add('shake');
+    setTimeout(() => document.getElementById('confirm-modal-inner').classList.remove('shake'), 300);
+    return;
+  }
+  const enteredDob = `${yyyy}-${mm}-${dd}`;
+  if (enteredDob !== currentVoter.dob) {
+    errEl.textContent = '✕ Date of birth does not match. Try again.';
+    ['dob-dd','dob-mm','dob-yyyy'].forEach(id => document.getElementById(id).value = '');
+    document.getElementById('confirm-modal-inner').classList.add('shake');
+    setTimeout(() => document.getElementById('confirm-modal-inner').classList.remove('shake'), 300);
+    setTimeout(() => document.getElementById('dob-dd').focus(), 350);
+    return;
+  }
+  errEl.textContent = '';
+  closeConfirm();
+  castVote();
+}
+
+// ═══════════════════════════════════════════════
+// CAST VOTE
+// ═══════════════════════════════════════════════
+async function castVote() {
+  const p   = PARTIES.find(x => x.id === selectedParty);
+  const key = currentVoter.vid;
+  if (voted[key]) { alert('Already voted!'); return; }
+
+  const now = new Date();
+  const ts  = now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+  const hash = await generateSecureHash(key + now.getTime());
+
+  // Record vote — party is stored in vote tally but NOT in the log (ballot secrecy)
+  votes[selectedParty] = (votes[selectedParty] || 0) + 1;
+  voted[key] = true;  // Just mark as voted, not which party
+  voteLog.push({ name: currentVoter.name, vid: key, time: ts, hash });
+  saveState();
+
+  document.getElementById('r-voter').textContent = currentVoter.name;
+  document.getElementById('r-vid').textContent   = key;
+  document.getElementById('r-time').textContent  = ts;
+  document.getElementById('r-hash').textContent  = hash;
+
+  showScreen('screen-success');
+  let secs = 3;
+  document.getElementById('countdown-num').textContent = secs;
+  const interval = setInterval(() => {
+    secs--;
+    const el = document.getElementById('countdown-num');
+    if (el) el.textContent = secs;
+    if (secs <= 0) {
+      clearInterval(interval);
+      if (document.getElementById('screen-success').classList.contains('active')) showResults();
+    }
+  }, 1000);
+}
+
+// SHA-256 via Web Crypto API
+async function generateSecureHash(str) {
+  try {
+    const msgBuffer = new TextEncoder().encode(str);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+    const hashArray  = Array.from(new Uint8Array(hashBuffer));
+    const hex = hashArray.map(b => b.toString(16).padStart(2,'0')).join('');
+    return 'EV-' + hex.substring(0, 12).toUpperCase();
+  } catch(e) {
+    // Fallback if crypto.subtle not available
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
+    return 'EV-' + h.toString(16).toUpperCase().padStart(8,'0');
+  }
+}
+
+// ═══════════════════════════════════════════════
+// RESULTS
+// ═══════════════════════════════════════════════
+function showResults() {
+  const total = Object.values(votes).reduce((a,b) => a+b, 0);
+  document.getElementById('total-count').textContent = total;
+  const sorted = [...PARTIES].map(p => ({
+    ...p,
+    count: votes[p.id] || 0,
+    pct: total ? Math.round((votes[p.id]||0)/total*100) : 0
+  })).sort((a,b) => b.count - a.count);
+
+  const list = document.getElementById('results-list');
+  list.innerHTML = '';
+  sorted.forEach((p, i) => {
+    const row = document.createElement('div');
+    row.className = 'result-row' + (i===0 && total>0 ? ' winner' : '');
+    row.style.animationDelay = (i*0.07) + 's';
+    row.innerHTML = `
+      <div class="rank">${i+1}</div>
+      <div class="result-symbol">${p.symbol}</div>
+      <div class="result-info">
+        <div class="result-name">${p.name} ${i===0 && total>0 ? '<span class="crown">👑</span>':''}</div>
+        <div class="result-bar-track"><div class="result-bar-fill" style="width:0%;background:${p.color}" data-width="${p.pct}%"></div></div>
+      </div>
+      <div class="result-count">
+        <div class="votes">${p.count}</div>
+        <div class="pct">${p.pct}%</div>
+      </div>
+    `;
+    list.appendChild(row);
+  });
+
+  // Audit log — no party info shown
+  const logBody  = document.getElementById('log-body');
+  const logEmpty = document.getElementById('log-empty');
+  logBody.innerHTML = '';
+  if (voteLog.length === 0) {
+    logEmpty.style.display = 'block';
+    document.querySelector('.log-table thead').style.display = 'none';
+  } else {
+    logEmpty.style.display = 'none';
+    document.querySelector('.log-table thead').style.display = '';
+    [...voteLog].reverse().forEach((entry, i) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="td-num">${voteLog.length - i}</td>
+        <td>${entry.name}</td>
+        <td class="td-vid">${entry.vid}</td>
+        <td><span class="voted-tag">✅ VOTED</span></td>
+        <td style="font-size:11px;color:rgba(244,240,232,.4);">${entry.time}</td>
+        <td class="td-hash">${entry.hash}</td>
+      `;
+      logBody.appendChild(tr);
+    });
+  }
+
+  showScreen('screen-results');
+  setTimeout(() => {
+    document.querySelectorAll('.result-bar-fill').forEach(b => { b.style.width = b.dataset.width; });
+  }, 100);
+}
+
+// ═══════════════════════════════════════════════
+// NEW VOTER
+// ═══════════════════════════════════════════════
+function newVoter() {
+  document.getElementById('voter-name').value = '';
+  document.getElementById('voter-id').value   = '';
+  document.getElementById('voter-dob').value  = '';
+  document.getElementById('identity-error').textContent = '';
+  currentVoter = null; selectedParty = null;
+  showScreen('screen-identity');
+}
+
+// ═══════════════════════════════════════════════
+// RESTART MODAL
+// ═══════════════════════════════════════════════
+let rPin = '';
+function openRestart() { rPin=''; rClearAll(); document.getElementById('restart-error').textContent=''; document.getElementById('restart-modal').classList.add('open'); }
+function closeRestart() { document.getElementById('restart-modal').classList.remove('open'); rPin=''; rClearAll(); }
+function rKey(k) {
+  if (rPin.length >= 4) return;
+  rPin += k;
+  document.getElementById('rdot'+(rPin.length-1)).classList.add('filled');
+  if (rPin.length === 4) setTimeout(checkRestart, 200);
+}
+function rClear() { if (!rPin.length) return; document.getElementById('rdot'+(rPin.length-1)).classList.remove('filled'); rPin=rPin.slice(0,-1); }
+function rClearAll() { for(let i=0;i<4;i++){const d=document.getElementById('rdot'+i);if(d)d.classList.remove('filled');} rPin=''; }
+function checkRestart() {
+  if (rPin === RESTART_PIN) {
+    votes={}; voted={}; voteLog=[];
+    saveState();
+    closeRestart();
+    clearAll(); pin='';
+    document.getElementById('auth-error').textContent='';
+    document.getElementById('voter-name').value='';
+    document.getElementById('voter-id').value='';
+    document.getElementById('voter-dob').value='';
+    currentVoter=null; selectedParty=null;
+    showScreen('screen-auth');
+  } else {
+    document.getElementById('restart-error').textContent='✕ Wrong PIN.';
+    setTimeout(rClearAll, 400); rPin='';
+  }
+}
+
+// ═══════════════════════════════════════════════
+// ADMIN — VOTER REGISTRY
+// ═══════════════════════════════════════════════
+function addVoter() {
+  const name         = document.getElementById('reg-name').value.trim();
+  const vid          = document.getElementById('reg-vid').value.trim().toUpperCase();
+  const dob          = document.getElementById('reg-dob').value;
+  const constituency = document.getElementById('reg-constituency').value.trim();
+  const phone        = document.getElementById('reg-phone').value.trim();
+  const errEl        = document.getElementById('reg-error');
+  const okEl         = document.getElementById('reg-success');
+  errEl.textContent = ''; okEl.textContent = '';
+
+  if (!name)  { errEl.textContent = '✕ Name is required.'; return; }
+  if (!vid)   { errEl.textContent = '✕ Voter ID is required.'; return; }
+  if (!dob)   { errEl.textContent = '✕ Date of Birth is required.'; return; }
+  if (name.length < 2) { errEl.textContent = '✕ Name too short.'; return; }
+
+  // Age check
+  const today = new Date(); const birth = new Date(dob);
+  let age = today.getFullYear() - birth.getFullYear();
+  const mo = today.getMonth() - birth.getMonth();
+  if (mo < 0 || (mo===0 && today.getDate()<birth.getDate())) age--;
+  if (age < 18)  { errEl.textContent = '⚠️ Voter must be at least 18 years old.'; return; }
+  if (age > 120) { errEl.textContent = '⚠️ Invalid date of birth.'; return; }
+
+  // Duplicate check
+  if (registry.find(v => v.vid === vid)) { errEl.textContent = `✕ Voter ID "${vid}" already registered.`; return; }
+
+  registry.push({ name, vid, dob, constituency, phone, addedAt: new Date().toISOString() });
+  saveState();
+  renderRegistry();
+
+  // Clear form
+  ['reg-name','reg-vid','reg-constituency','reg-phone'].forEach(id => document.getElementById(id).value='');
+  document.getElementById('reg-dob').value='';
+  okEl.textContent = `✓ ${name} (${vid}) registered successfully.`;
+  setTimeout(() => { okEl.textContent=''; }, 4000);
+}
+
+function deleteVoter(vid) {
+  if (!confirm(`Remove voter ${vid} from the registry?`)) return;
+  registry = registry.filter(v => v.vid !== vid);
+  saveState();
+  renderRegistry();
+}
+
+function renderRegistry() {
+  const tbody = document.getElementById('registry-body');
+  const empty = document.getElementById('registry-empty');
+  tbody.innerHTML = '';
+  if (registry.length === 0) {
+    empty.style.display = 'block';
+  } else {
+    empty.style.display = 'none';
+    registry.forEach(v => {
+      const hasVoted = !!voted[v.vid];
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${v.name}</td>
+        <td class="td-vid">${v.vid}</td>
+        <td style="font-size:12px;color:rgba(244,240,232,.5);">${v.constituency || '—'}</td>
+        <td>${hasVoted ? '<span class="voted-tag">✅ Voted</span>' : '<span class="unvoted-tag">⏳ Pending</span>'}</td>
+        <td>${hasVoted ? '' : `<button class="delete-btn" onclick="deleteVoter('${v.vid}')">✕ Remove</button>`}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+  // Stats
+  const totalReg = registry.length;
+  const votedCount = registry.filter(v => voted[v.vid]).length;
+  document.getElementById('stat-total').textContent   = totalReg;
+  document.getElementById('stat-voted').textContent   = votedCount;
+  document.getElementById('stat-pending').textContent = totalReg - votedCount;
+}
+
+function clearRegistry() {
+  if (!confirm('Clear ALL voters from the registry? This cannot be undone.')) return;
+  registry = [];
+  saveState();
+  renderRegistry();
+}
+
+function exportRegistry() {
+  const rows = [['Name','VoterID','DOB','Constituency','Phone','AddedAt','Voted']];
+  registry.forEach(v => rows.push([v.name, v.vid, v.dob, v.constituency||'', v.phone||'', v.addedAt||'', voted[v.vid] ? 'Yes':'No']));
+  const csv = rows.map(r => r.map(c => `"${c}"`).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = 'voter_registry.csv'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function bulkImport() {
+  const raw  = document.getElementById('csv-input').value.trim();
+  const okEl = document.getElementById('csv-success');
+  okEl.textContent = '';
+  if (!raw) { okEl.style.color='#e74c3c'; okEl.textContent = '✕ No data to import.'; return; }
+  const lines = raw.split('\n').map(l => l.trim()).filter(l => l);
+  let added = 0, skipped = 0;
+  lines.forEach(line => {
+    const parts = line.split(',').map(p => p.trim().replace(/^"|"$/g,''));
+    if (parts.length < 3) { skipped++; return; }
+    const [name, vid, dob, constituency='', phone=''] = parts;
+    const vidUp = vid.toUpperCase();
+    if (!name || !vidUp || !dob) { skipped++; return; }
+    if (registry.find(v => v.vid === vidUp)) { skipped++; return; }
+    registry.push({ name, vid: vidUp, dob, constituency, phone, addedAt: new Date().toISOString() });
+    added++;
+  });
+  saveState();
+  renderRegistry();
+  document.getElementById('csv-input').value = '';
+  okEl.style.color = added > 0 ? 'var(--green-light)' : '#e74c3c';
+  okEl.textContent = `✓ ${added} voter(s) imported. ${skipped > 0 ? skipped + ' skipped (duplicates/invalid).' : ''}`;
+  setTimeout(() => { okEl.textContent=''; }, 5000);
+}
+
+// ═══════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════
+loadState();
+updateAttemptDots();
+
+// If still locked out on reload
+if (isLockedOut()) {
+  const warning = document.getElementById('lockout-warning');
+  warning.style.display = 'block';
+  const tick = setInterval(() => {
+    const remaining = Math.ceil((lockedUntil - Date.now()) / 1000);
+    const el = document.getElementById('lockout-countdown');
+    if (el) el.textContent = remaining;
+    if (remaining <= 0) {
+      clearInterval(tick);
+      warning.style.display = 'none';
+      failedAttempts = 0;
+      saveState();
+      updateAttemptDots();
+    }
+  }, 1000);
+}
+
+// DOB max date = today
+const todayStr = new Date().toISOString().split('T')[0];
+['voter-dob','reg-dob'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.max = todayStr;
+});
+</script>
+</body>
+</html>
